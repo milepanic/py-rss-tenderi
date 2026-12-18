@@ -32,7 +32,9 @@ API = os.environ.get("EJN_API", "https://open.ejn.gov.ba/")
 CPV_PREFIXES = [p.strip() for p in os.environ.get("CPV_PREFIXES", "720,722,725,726,728,72413").split(",") if p.strip()]
 LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "45"))
 REFRESH_MINUTES = int(os.environ.get("REFRESH_MINUTES", "60"))
-LINK_TEMPLATE = os.environ.get("LINK_TEMPLATE", "https://next.ejn.gov.ba/advertisement/procurement/{procedure_id}")
+# The portals have no public deep link to a single tender (the old portal opens notices in a modal,
+# the new one needs a login), so by default the item links to the old portal's notice search.
+LINK_TEMPLATE = os.environ.get("LINK_TEMPLATE", "https://www.ejn.gov.ba/Announcement/Search")
 FEED_TITLE = os.environ.get("FEED_TITLE", "e-Nabavke BiH – IT tenderi")
 PORT = int(os.environ.get("PORT", "8080"))
 IN_CHUNK = 80  # ids per "in (...)" filter, keeps URLs short
@@ -86,10 +88,18 @@ def open_tenders() -> list[dict]:
         "Lots", "Id", lot_cpv, f"Status eq 'Announced' and ApplicationDeadlineDateTime ge {now}",
         select="Id,ProcedureId,ProcedureName,ProcedureNumber,ProcedureType,ContractType,ShortDescription,"
                "ContractingAuthorityName,ContractingAuthorityCityName,ContractingAuthorityAdministrativeUnitName,"
-               "EstimatedValue,ApplicationDeadlineDateTime,LastUpdated",
+               "EstimatedValue,ApplicationDeadlineDateTime,BidOpeningDateTime,DocumentationTakeOverDeadlineDate,"
+               "ContractDuration,Location,Quantity,AwardCriterion,IsAuctionOnline,LastUpdated",
     )
+    notices = {n["ProcedureId"]: n for n in odata_in(
+        "ProcurementNotices", "ProcedureId", [l["ProcedureId"] for l in lots],
+        select="ProcedureId,Announced,ParticipationRestrictions,EconomicAbility,TechnicalAbility,"
+               "AdditionalInformationContactPersonName,AdditionalInformationEmailAddress,"
+               "AdditionalInformationPhoneNumber,AdditionalInformationWebSite,OfferGuaranteeRequired",
+    )}
     for lot in lots:
         lot["cpv"] = sorted(lot_cpv[lot["Id"]], key=lambda c: not c["IsMain"])
+        lot["notice"] = notices.get(lot["ProcedureId"], {})
     log.info("CPV codes: %d, CPV links: %d, open lots: %d", len(cpv), len(links), len(lots))
     return sorted(lots, key=lambda l: l["Id"], reverse=True)
 
@@ -105,25 +115,85 @@ def fmt_km(value) -> str:
     return "n/a" if value is None else f"{value:,.2f} KM".replace(",", " ")
 
 
+PROCEDURE_TYPES = {
+    "OpenProcedure": "Otvoreni postupak", "RestrictedProcedure": "Ograničeni postupak",
+    "CompetitiveRequest": "Konkurentski zahtjev", "DirectAgreement": "Direktni sporazum",
+    "NegotiatedProcedureWithoutProcurementNotice": "Pregovarački bez objave",
+    "NegotiatedProcedureWithProcurementNotice": "Pregovarački s objavom",
+    "CompetitiveDialogue": "Konkurentski dijalog",
+}
+CONTRACT_TYPES = {"Goods": "Robe", "Services": "Usluge", "Works": "Radovi"}
+AWARD_CRITERIA = {"LowestPrice": "Najniža cijena", "MostEconomicallyAdvantageousTender": "Ekonomski najpovoljnija ponuda"}
+
+
+def fmt_dt(value: str | None) -> str:
+    ts = parse_ts(value)
+    return ts.astimezone().strftime("%d.%m.%Y %H:%M") if ts else ""
+
+
+PLACEHOLDERS = ("tendersk", "тендерск", "prema td", "према тд", "u skladu sa zaključenim ugovorom")
+
+
+def clean(value) -> str:
+    """Drop empty values and short "see the tender documentation" placeholders (Latin or Cyrillic)."""
+    text = str(value or "").strip()
+    low = text.lower().rstrip(".")
+    if low in ("", "td", "тд", "n/a", "-") or (len(text) < 80 and any(p in low for p in PLACEHOLDERS)):
+        return ""
+    return text
+
+
 def item_xml(lot: dict) -> str:
-    link = LINK_TEMPLATE.format(procedure_id=lot["ProcedureId"], lot_id=lot["Id"])
-    deadline = parse_ts(lot["ApplicationDeadlineDateTime"])
-    deadline_s = deadline.astimezone().strftime("%d.%m.%Y %H:%M") if deadline else "n/a"
+    notice = lot.get("notice") or {}
+    link = LINK_TEMPLATE.format(procedure_id=lot["ProcedureId"], lot_id=lot["Id"],
+                                procedure_number=urllib.parse.quote(lot.get("ProcedureNumber") or ""))
     main = lot["cpv"][0] if lot["cpv"] else {"Code": "?", "Description": ""}
     title = f"{lot['ProcedureName'].strip()} — {lot['ContractingAuthorityName'].strip()} ({fmt_km(lot['EstimatedValue'])})"
-    rows = [
-        ("Ugovorni organ", f"{lot['ContractingAuthorityName']}, {lot.get('ContractingAuthorityCityName') or ''}"),
-        ("Procijenjena vrijednost", fmt_km(lot["EstimatedValue"])),
-        ("Rok za ponude", deadline_s),
-        ("Broj postupka", lot.get("ProcedureNumber") or ""),
-        ("Vrsta postupka / ugovora", f"{lot.get('ProcedureType') or ''} / {lot.get('ContractType') or ''}"),
-        ("CPV", "<br>".join(f"{html.escape(c['Code'])} {html.escape(c['Description'])}" for c in lot["cpv"])),
-        ("Opis", lot.get("ShortDescription") or ""),
+    proc = PROCEDURE_TYPES.get(lot.get("ProcedureType"), lot.get("ProcedureType") or "")
+    ctype = CONTRACT_TYPES.get(lot.get("ContractType"), lot.get("ContractType") or "")
+    award = AWARD_CRITERIA.get(lot.get("AwardCriterion"), lot.get("AwardCriterion") or "")
+    if lot.get("IsAuctionOnline"):
+        award += " (e-aukcija)"
+    contact = ", ".join(x for x in (
+        clean(notice.get("AdditionalInformationContactPersonName")), clean(notice.get("AdditionalInformationEmailAddress")),
+        clean(notice.get("AdditionalInformationPhoneNumber")), clean(notice.get("AdditionalInformationWebSite"))) if x)
+    sections = [
+        ("Osnovno", [
+            ("Ugovorni organ", f"{lot['ContractingAuthorityName']}, {lot.get('ContractingAuthorityCityName') or ''}"),
+            ("Procijenjena vrijednost", fmt_km(lot["EstimatedValue"]) + " (bez PDV-a)"),
+            ("Rok za ponude", fmt_dt(lot.get("ApplicationDeadlineDateTime"))),
+            ("Otvaranje ponuda", fmt_dt(lot.get("BidOpeningDateTime"))),
+            ("Objavljeno", fmt_dt(notice.get("Announced"))),
+            ("Broj postupka", lot.get("ProcedureNumber") or ""),
+            ("Postupak / ugovor", f"{proc} / {ctype}"),
+            ("Kriterij dodjele", award),
+        ]),
+        ("Predmet", [
+            ("Opis", clean(lot.get("ShortDescription")) if clean(lot.get("ShortDescription")) != lot["ProcedureName"].strip() else ""),
+            ("Trajanje ugovora", clean(lot.get("ContractDuration"))),
+            ("Količina / obim", clean(lot.get("Quantity")) if clean(lot.get("Quantity")) != clean(lot.get("ContractDuration")) else ""),
+            ("Mjesto izvršenja", clean(lot.get("Location"))),
+            ("CPV", "\n".join(f"{c['Code']} {c['Description']}" for c in lot["cpv"])),
+        ]),
+        ("Uslovi za ponuđače", [
+            ("Lična sposobnost", clean(notice.get("ParticipationRestrictions"))),
+            ("Ekonomska sposobnost", clean(notice.get("EconomicAbility"))),
+            ("Tehnička i profesionalna sposobnost", clean(notice.get("TechnicalAbility"))),
+            ("Garancija za ponudu", "Da" if notice.get("OfferGuaranteeRequired") else ""),
+        ]),
+        ("Kontakt", [("Kontakt", contact)]),
     ]
-    body = "<table>" + "".join(
-        f"<tr><th align='left'>{k}</th><td>{v if k == 'CPV' else html.escape(str(v))}</td></tr>" for k, v in rows
-    ) + "</table>"
-    pub = parse_ts(lot.get("LastUpdated")) or dt.datetime.now(dt.timezone.utc)
+    parts = []
+    for heading, rows in sections:
+        rows = [(k, v) for k, v in rows if v]
+        if rows:
+            parts.append(f"<h4>{heading}</h4><table>" + "".join(
+                f"<tr><th align='left' valign='top'>{k}</th><td>{html.escape(str(v)).replace(chr(10), '<br>')}</td></tr>"
+                for k, v in rows) + "</table>")
+    parts.append("<p><small>Tehnička specifikacija je u tenderskoj dokumentaciji na portalu e-Nabavke "
+                 f"(pretraga po broju postupka <b>{html.escape(lot.get('ProcedureNumber') or '')}</b>; "
+                 "preuzimanje traži registraciju ponuđača).</small></p>")
+    pub = parse_ts(notice.get("Announced")) or parse_ts(lot.get("LastUpdated")) or dt.datetime.now(dt.timezone.utc)
     return (
         "<item>"
         f"<title>{escape(title)}</title>"
@@ -131,7 +201,7 @@ def item_xml(lot: dict) -> str:
         f"<guid isPermaLink='false'>ejn-lot-{lot['Id']}</guid>"
         f"<pubDate>{format_datetime(pub)}</pubDate>"
         f"<category>{escape(main['Code'] + ' ' + main['Description'])}</category>"
-        f"<description>{escape(body)}</description>"
+        f"<description>{escape(''.join(parts))}</description>"
         "</item>"
     )
 

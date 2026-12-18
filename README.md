@@ -7,7 +7,8 @@ RSS feed of **open public tenders in Bosnia and Herzegovina** for software devel
 1. It looks up CPV codes that start with the configured prefixes (`CpvCodes`).
 2. It finds lots linked to those codes and updated in the last `LOOKBACK_DAYS` days (`LotCpvCodeLinks`).
 3. It keeps lots that are still open: `Status = Announced` and the bid deadline is in the future (`Lots`).
-4. It serves one RSS item per lot: tender name, contracting authority, estimated value in KM, bid deadline, procedure number and CPV codes.
+4. It adds notice data (`ProcurementNotices`): publication date, bidder requirements, contact person.
+5. It serves one RSS item per lot: tender name, contracting authority, estimated value in KM, deadlines, procedure type, award criterion, contract duration, place of delivery, CPV codes, bidder requirements and contact. Fields that only say "see the tender documentation" are left out.
 
 The API returns at most 50 rows per page. The script follows `@odata.nextLink` to get the rest.
 
@@ -32,7 +33,7 @@ python3 tenderi.py --once out.xml # write the feed once and exit
 | `CPV_PREFIXES` | `720,722,725,726,728,72413` | CPV code prefixes to include |
 | `LOOKBACK_DAYS` | `45` | only look at lots updated in this window |
 | `REFRESH_MINUTES` | `60` | how often the feed is rebuilt |
-| `LINK_TEMPLATE` | `https://next.ejn.gov.ba/advertisement/procurement/{procedure_id}` | item link; `{procedure_id}` and `{lot_id}` are available |
+| `LINK_TEMPLATE` | `https://www.ejn.gov.ba/Announcement/Search` | item link; `{procedure_id}`, `{lot_id}` and `{procedure_number}` are available |
 | `FEED_TITLE` | `e-Nabavke BiH – IT tenderi` | channel title |
 | `PORT` | `8080` | HTTP port inside the container |
 
@@ -57,5 +58,5 @@ Reproduce with `python3 analysis/kd6201.py 2025-01-01 kd6201.json` (takes ~30 mi
 
 ## Notes
 
-- The item link format of the portal (an Angular app) has not been verified. If a link doesn't open the tender, search the portal for the procedure number shown in the item.
+- Neither e-Nabavke portal has a public link to a single tender: the old portal opens notices in a modal window and the new one needs a login. Items therefore link to the notice search; search by the procedure number shown in the item. The technical specification is only in the tender documentation, which bidders download after registering.
 - KD BiH activity code **62.01** (*Računarsko programiranje*) classifies companies, not tenders. Tenders are classified by CPV.
