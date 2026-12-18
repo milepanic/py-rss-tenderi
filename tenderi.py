@@ -24,11 +24,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape
 
 API = os.environ.get("EJN_API", "https://open.ejn.gov.ba/")
-# Comma-separated CPV code prefixes (digits only). Default: 722 software programming and
-# consulting (incl. 7226 software development and maintenance), 725 computer-related services,
-# 726 computer support and consultancy, 728 computer audit and testing. Software packages (48)
-# are left out on purpose: they are mostly licence purchases, not development work.
-CPV_PREFIXES = [p.strip() for p in os.environ.get("CPV_PREFIXES", "722,725,726,728").split(",") if p.strip()]
+# Comma-separated CPV code prefixes (digits only). Default: 720 the generic IT services code
+# 72000000 (often used for development contracts), 722 software programming and consulting
+# (incl. 7226 software development and maintenance), 725 computer-related services, 726 computer
+# support and consultancy, 728 computer audit and testing, 72413 website design. Software
+# packages (48) are left out on purpose: they are mostly licence purchases, not development work.
+CPV_PREFIXES = [p.strip() for p in os.environ.get("CPV_PREFIXES", "720,722,725,726,728,72413").split(",") if p.strip()]
 LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "45"))
 REFRESH_MINUTES = int(os.environ.get("REFRESH_MINUTES", "60"))
 LINK_TEMPLATE = os.environ.get("LINK_TEMPLATE", "https://next.ejn.gov.ba/advertisement/procurement/{procedure_id}")

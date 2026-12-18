@@ -29,7 +29,7 @@ python3 tenderi.py --once out.xml # write the feed once and exit
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CPV_PREFIXES` | `722,725,726,728` | CPV code prefixes to include |
+| `CPV_PREFIXES` | `720,722,725,726,728,72413` | CPV code prefixes to include |
 | `LOOKBACK_DAYS` | `45` | only look at lots updated in this window |
 | `REFRESH_MINUTES` | `60` | how often the feed is rebuilt |
 | `LINK_TEMPLATE` | `https://next.ejn.gov.ba/advertisement/procurement/{procedure_id}` | item link; `{procedure_id}` and `{lot_id}` are available |
@@ -40,11 +40,20 @@ python3 tenderi.py --once out.xml # write the feed once and exit
 
 | Prefix | Meaning |
 |---|---|
+| `720` | the generic code 72000000 *IT services: consulting, software development, Internet and support*, often used for whole development contracts |
 | `722` | software programming and consulting (`7221` package programming, `7222` systems/IT consulting, `7226` software development and maintenance) |
 | `725` | computer-related services |
 | `726` | computer support and consultancy |
 | `728` | computer audit and testing |
+| `72413` | website design |
+| `480` | the generic code 48000000 *software packages and information systems*: mixes licences and whole systems (optional) |
 | `48` | software packages (mostly licence purchases, so not included by default) |
+
+## Why these defaults
+
+Companies registered under KD BiH **62.01** (*Računarsko programiranje*, 462 companies) won 5,184 lots between January 2025 and December 2026. Their most common main CPV codes were 72267000 (software maintenance), 72000000 (generic IT services, the largest by value), 72267100, 72210000 and 48000000. The default prefixes cover 46% of the value of those contracts, or 58% with `480` added. Most of the rest is hardware and hardware maintenance (302, 503).
+
+Reproduce with `python3 analysis/kd6201.py 2025-01-01 kd6201.json` (takes ~30 minutes, read-only API calls).
 
 ## Notes
 

@@ -8,6 +8,6 @@ services:
     environment:
       TZ: Europe/Sarajevo
       # CPV prefixes to include (digits only, comma-separated)
-      CPV_PREFIXES: "722,725,726,728"
+      CPV_PREFIXES: "720,722,725,726,728,72413"
       LOOKBACK_DAYS: "45"
       REFRESH_MINUTES: "60"
