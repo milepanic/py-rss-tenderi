@@ -182,7 +182,15 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if path in ("/", "/rss.xml", "/rss"):
             if CACHE.feed is None:
-                self.send_error(503, "Feed not built yet" + (f": {CACHE.error}" if CACHE.error else ""))
+                # A short Retry-After keeps readers such as FreshRSS from backing off for ~25 minutes
+                # when they hit the service right after a restart.
+                body = ("Feed not built yet" + (f": {CACHE.error}" if CACHE.error else "")).encode()
+                self.send_response(503)
+                self.send_header("Retry-After", "30")
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             self._send(200, "application/rss+xml; charset=utf-8", CACHE.feed)
         elif path == "/health":
