@@ -1,0 +1,13 @@
+services:
+  py-tenderi:
+    build: .
+    container_name: py-tenderi
+    restart: unless-stopped
+    ports:
+      - "8095:8080"
+    environment:
+      TZ: Europe/Sarajevo
+      # CPV prefixes to include (digits only, comma-separated)
+      CPV_PREFIXES: "722,725,726,728"
+      LOOKBACK_DAYS: "45"
+      REFRESH_MINUTES: "60"
